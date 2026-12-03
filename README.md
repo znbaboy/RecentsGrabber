@@ -9,9 +9,10 @@ The Select flow (request format, timing, long-press area) was reverse engineered
 > ⚠️ 100% vibe coded.
 
 <p align="center">
-  <img src="docs/long-press.png" width="250" alt="Long-press selects text in place">
-  <img src="docs/select.png" width="250" alt="Select button highlights all text">
-  <img src="docs/settings.png" width="250" alt="Settings">
+  <img src="docs/long-press.png" width="200" alt="Long-press selects text in place">
+  <img src="docs/select.png" width="200" alt="Select button highlights all text">
+  <img src="docs/image.png" width="200" alt="Long-press selects an image">
+  <img src="docs/settings.png" width="200" alt="Settings">
 </p>
 
 ## Features
