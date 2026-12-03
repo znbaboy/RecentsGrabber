@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="module_name">Recents Grabber</string>
+    <string name="description">Pixel Launcher\'s Select and Clear all in LineageOS recents, read by Android System Intelligence.</string>
+    <string name="action_select">Select</string>
+    <string name="clear_all">Clear all</string>
+    <string name="grab_failed">Couldn\'t read this screen</string>
+    <string name="no_text">No text found</string>
+    <string name="save">Save</string>
+    <string name="saved">Saved to Screenshots</string>
+    <string name="open">Open</string>
+    <string name="copy">Copy</string>
+    <string name="select_all">Select all</string>
+    <string name="share">Share</string>
+    <string name="search">Search</string>
+    <string name="translate">Translate</string>
+
+    <string name="status_running">Running in the launcher: v%1$s</string>
+    <string name="status_old">Launcher runs v%1$s, app is v%2$s. Restart the launcher.</string>
+    <string name="status_none">Not running yet. Enable the module for the launcher in LSPosed, then restart the launcher.</string>
+    <string name="asi_ok">Android System Intelligence: ready</string>
+    <string name="asi_missing">Android System Intelligence isn\'t set up on this device. Select needs it.</string>
+    <string name="popup_actions">Popup actions</string>
+    <string name="translate_hint">Translate needs Google Translate</string>
+</resources>
