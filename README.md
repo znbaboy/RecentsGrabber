@@ -4,6 +4,8 @@ LSPosed module that brings Pixel Launcher's recents **Select** to LineageOS (Lau
 
 Cards are read the same way Pixel Launcher reads them: by **Android System Intelligence**, through Android's content suggestions service.
 
+The Select flow (request format, timing, long-press area) was reverse engineered from the Pixel Launcher app.
+
 > ⚠️ 100% vibe coded.
 
 <p align="center"><img src="docs/select.png" width="300" alt="Selecting text on a recents card"></p>

@@ -7,8 +7,8 @@ android {
         applicationId = "io.github.znbaboy.recentsgrabber"
         minSdk = 31
         targetSdk = 36
-        versionCode = 19
-        versionName = "3.0"
+        versionCode = 1
+        versionName = "1.0"
     }
     buildTypes {
         release {
