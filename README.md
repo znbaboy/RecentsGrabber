@@ -71,7 +71,6 @@ Changes apply right away, no launcher restart.
 ## Credits
 - Select icon: [Material Symbols](https://fonts.google.com/icons) "select", Apache-2.0.
 - [libxposed API](https://github.com/libxposed/api), Apache-2.0.
-- Earlier versions used [TextGrab](https://github.com/AhmetCanArslan/TextGrab) by Noah (notune) for on-device reading.
 
 ## License
 Apache-2.0. Feel free to copy or reuse the code, just credit [znbaboy](https://github.com/znbaboy) with a link to this repo.
