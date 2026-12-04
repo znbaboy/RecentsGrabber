@@ -36,8 +36,8 @@ import io.github.libxposed.api.XposedModule;
  *       Intelligence, through the system's content suggestions service (see {@link Asi}).</li>
  * </ul>
  *
- * <p>Files: {@link BottomBar} builds the bottom buttons, {@link Pins} keeps pinned apps through
- * Clear all, {@link LongPress} detects long-presses on cards, {@link SelectSession} runs one Select
+ * <p>Files: {@link BottomBar} builds the bottom buttons, {@link Pins} keeps pinned apps in recents
+ * ({@link CardPin} puts Pin on the cards), {@link LongPress} detects long-presses on cards, {@link SelectSession} runs one Select
  * session (overlay, popup, actions), {@link SelectOverlayView} draws and handles the selection,
  * {@link Asi} talks to Android System Intelligence, {@link Settings} follows the app's settings
  * and {@link Ref} is a small reflection helper. All of these run inside the launcher's process;
@@ -292,6 +292,7 @@ public class Hook extends XposedModule {
                 ViewGroup av = bar != null ? bar.actionsView() : null;
                 if (bar != null) bar.remove();
                 Pins.clearMarks();
+                CardPin.removeAll();
                 state[0] = sLauncherCl;
                 state[1] = av;
             } catch (Throwable t) {

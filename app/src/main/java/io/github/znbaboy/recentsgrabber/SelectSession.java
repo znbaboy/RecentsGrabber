@@ -235,14 +235,15 @@ final class SelectSession implements SelectOverlayView.Listener {
         }
         mRegion = null;
         mCode = null;
-        java.util.List<Object[]> actions = new java.util.ArrayList<>();
-        if (Settings.on("act_copy", true)) actions.add(new Object[]{R.string.copy, (Runnable) this::copy});
-        if (Settings.on("act_select_all", true)) actions.add(new Object[]{R.string.select_all, (Runnable) () -> mOverlay.selectAll()});
-        if (Settings.on("act_share", true)) actions.add(new Object[]{R.string.share, (Runnable) this::share});
-        if (Settings.on("act_search", true)) actions.add(new Object[]{R.string.search, (Runnable) this::search});
-        if (Settings.on("act_translate", true) && translateIntent(text) != null) {
-            actions.add(new Object[]{R.string.translate, (Runnable) this::translate});
+        java.util.Map<String, Object[]> offered = new java.util.HashMap<>();
+        offered.put("act_copy", new Object[]{R.string.copy, (Runnable) this::copy});
+        offered.put("act_select_all", new Object[]{R.string.select_all, (Runnable) () -> mOverlay.selectAll()});
+        offered.put("act_share", new Object[]{R.string.share, (Runnable) this::share});
+        offered.put("act_search", new Object[]{R.string.search, (Runnable) this::search});
+        if (translateIntent(text) != null) {
+            offered.put("act_translate", new Object[]{R.string.translate, (Runnable) this::translate});
         }
+        java.util.List<Object[]> actions = ordered(offered);
         if (actions.isEmpty()) return;
         showToolbar(bounds, actions);
     }
@@ -270,11 +271,12 @@ final class SelectSession implements SelectOverlayView.Listener {
         }
         mSelection = null;
         mCode = null;
-        java.util.List<Object[]> actions = new java.util.ArrayList<>();
-        if (Settings.on("act_copy", true)) actions.add(new Object[]{R.string.copy, (Runnable) () -> imageAction(IMG_COPY)});
-        if (Settings.on("act_share", true)) actions.add(new Object[]{R.string.share, (Runnable) () -> imageAction(IMG_SHARE)});
-        actions.add(new Object[]{R.string.save, (Runnable) () -> imageAction(IMG_SAVE)});
-        if (Settings.on("act_search", true)) actions.add(new Object[]{R.string.search, (Runnable) () -> imageAction(IMG_SEARCH)});
+        java.util.Map<String, Object[]> offered = new java.util.HashMap<>();
+        offered.put("act_copy", new Object[]{R.string.copy, (Runnable) () -> imageAction(IMG_COPY)});
+        offered.put("act_share", new Object[]{R.string.share, (Runnable) () -> imageAction(IMG_SHARE)});
+        offered.put("act_search", new Object[]{R.string.search, (Runnable) () -> imageAction(IMG_SEARCH)});
+        java.util.List<Object[]> actions = ordered(offered);
+        actions.add(new Object[]{R.string.save, (Runnable) () -> imageAction(IMG_SAVE)});  // Always.
         showToolbar(region, actions);
     }
 
@@ -283,13 +285,24 @@ final class SelectSession implements SelectOverlayView.Listener {
         mSelection = null;
         mRegion = null;
         mCode = value;
-        java.util.List<Object[]> actions = new java.util.ArrayList<>();
+        java.util.Map<String, Object[]> offered = new java.util.HashMap<>();
+        offered.put("act_copy", new Object[]{R.string.copy, (Runnable) () -> copyText(value)});
+        offered.put("act_share", new Object[]{R.string.share, (Runnable) () -> shareText(value)});
+        java.util.List<Object[]> actions = ordered(offered);
         Intent open = codeIntent(value);
-        if (open != null) actions.add(new Object[]{R.string.open, (Runnable) () -> startAndExit(open)});
-        if (Settings.on("act_copy", true)) actions.add(new Object[]{R.string.copy, (Runnable) () -> copyText(value)});
-        if (Settings.on("act_share", true)) actions.add(new Object[]{R.string.share, (Runnable) () -> shareText(value)});
+        if (open != null) actions.add(0, new Object[]{R.string.open, (Runnable) () -> startAndExit(open)});
         if (actions.isEmpty()) return;
         showToolbar(bounds, actions);
+    }
+
+    /** The offered actions that are switched on, in the order chosen in the app. */
+    private static java.util.List<Object[]> ordered(java.util.Map<String, Object[]> offered) {
+        java.util.List<Object[]> out = new java.util.ArrayList<>();
+        for (String key : Settings.order(SettingsProvider.ORDER_ACTIONS, SettingsProvider.ACTIONS)) {
+            Object[] action = offered.get(key);
+            if (action != null && Settings.on(key, true)) out.add(action);
+        }
+        return out;
     }
 
     private Intent codeIntent(String value) {

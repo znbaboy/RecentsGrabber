@@ -31,9 +31,30 @@ public class SettingsProvider extends ContentProvider {
     static final String[] BUTTONS = {BottomBar.BTN_SCREENSHOT, BottomBar.BTN_SELECT,
             BottomBar.BTN_PIN, BottomBar.BTN_CLEAR_ALL};
     static final boolean[] BUTTON_DEFAULTS = {false, true, false, true};
+    /** Show Pin as a button on each card (top right) instead of in the bottom bar. */
+    static final String PIN_ON_CARD = "pin_on_card";
+    /** The order of the bottom buttons / popup actions: their keys, comma-separated. */
+    static final String ORDER_BUTTONS = "order_buttons";
+    static final String ORDER_ACTIONS = "order_actions";
 
     static SharedPreferences prefs(Context ctx) {
         return ctx.getSharedPreferences("recents", Context.MODE_PRIVATE);
+    }
+
+    /**
+     * Keys in the saved order: unknown keys dropped, keys missing from it (say, added in a later
+     * version) appended in their default order.
+     */
+    static java.util.List<String> order(String saved, String[] defaults) {
+        java.util.List<String> known = java.util.Arrays.asList(defaults);
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (saved != null) {
+            for (String k : saved.split(",")) {
+                if (known.contains(k) && !out.contains(k)) out.add(k);
+            }
+        }
+        for (String k : defaults) if (!out.contains(k)) out.add(k);
+        return out;
     }
 
     @Override
@@ -55,6 +76,9 @@ public class SettingsProvider extends ContentProvider {
                 for (int i = 0; i < BUTTONS.length; i++) {
                     out.putBoolean(BUTTONS[i], p.getBoolean(BUTTONS[i], BUTTON_DEFAULTS[i]));
                 }
+                out.putBoolean(PIN_ON_CARD, p.getBoolean(PIN_ON_CARD, false));
+                out.putString(ORDER_BUTTONS, p.getString(ORDER_BUTTONS, null));
+                out.putString(ORDER_ACTIONS, p.getString(ORDER_ACTIONS, null));
                 out.putStringArrayList(KEY_PINNED,
                         new java.util.ArrayList<>(p.getStringSet(KEY_PINNED, java.util.Collections.emptySet())));
                 return out;

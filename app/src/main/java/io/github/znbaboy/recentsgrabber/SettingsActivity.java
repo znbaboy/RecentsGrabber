@@ -17,10 +17,14 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.activity.EdgeToEdge;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.recyclerview.widget.ItemTouchHelper;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.google.android.material.appbar.CollapsingToolbarLayout;
 import com.google.android.material.appbar.MaterialToolbar;
@@ -31,8 +35,8 @@ import com.google.android.material.materialswitch.MaterialSwitch;
  * The module's settings, in the style of Android's own Settings app (Material 3).
  *
  * <p>Main page: status (module, Android System Intelligence, Google Translate) and links to two
- * sub-pages with switches: which buttons recents shows, and which actions the Select popup
- * offers. The launcher picks up each change at once (see {@link Settings}).
+ * sub-pages with switches that can be dragged into order: which buttons recents shows (and where
+ * Pin goes), and which actions the Select popup offers. The launcher picks up each change at once (see {@link Settings}).
  */
 public class SettingsActivity extends AppCompatActivity {
 
@@ -76,12 +80,16 @@ public class SettingsActivity extends AppCompatActivity {
         CollapsingToolbarLayout collapsing = findViewById(R.id.collapsing);
         if (PAGE_BUTTONS.equals(page)) {
             showBack(collapsing, R.string.bottom_buttons);
-            group(list, toggles(list, BUTTONS, SettingsProvider.BUTTONS, SettingsProvider.BUTTON_DEFAULTS));
+            reorderable(list, BUTTONS, SettingsProvider.BUTTONS, SettingsProvider.BUTTON_DEFAULTS,
+                    SettingsProvider.ORDER_BUTTONS);
+            list.addView(header(R.string.pin_place));
+            group(list, toggle(list, R.string.pin_on_card, R.string.pin_on_card_summary,
+                    SettingsProvider.PIN_ON_CARD, false));
         } else if (PAGE_ACTIONS.equals(page)) {
             showBack(collapsing, R.string.popup_actions);
             boolean[] allOn = new boolean[ACTIONS.length];
             java.util.Arrays.fill(allOn, true);
-            group(list, toggles(list, ACTIONS, SettingsProvider.ACTIONS, allOn));
+            reorderable(list, ACTIONS, SettingsProvider.ACTIONS, allOn, SettingsProvider.ORDER_ACTIONS);
         } else {
             collapsing.setTitle(getString(R.string.module_name));
             buildMain(list);
@@ -136,10 +144,12 @@ public class SettingsActivity extends AppCompatActivity {
         mTranslateRow.setClickable(!translate);
 
         // Sub-page links list what's on.
-        summary(mButtonsRow, enabled(BUTTONS, SettingsProvider.BUTTONS, SettingsProvider.BUTTON_DEFAULTS));
+        summary(mButtonsRow, enabled(BUTTONS, SettingsProvider.BUTTONS,
+                SettingsProvider.BUTTON_DEFAULTS, SettingsProvider.ORDER_BUTTONS));
         boolean[] allOn = new boolean[ACTIONS.length];
         java.util.Arrays.fill(allOn, true);
-        summary(mActionsRow, enabled(ACTIONS, SettingsProvider.ACTIONS, allOn));
+        summary(mActionsRow, enabled(ACTIONS, SettingsProvider.ACTIONS, allOn,
+                SettingsProvider.ORDER_ACTIONS));
     }
 
     // ---- Helpers ------------------------------------------------------------------------------
@@ -153,12 +163,14 @@ public class SettingsActivity extends AppCompatActivity {
         toolbar.setNavigationOnClickListener(v -> finish());
     }
 
-    /** "Select, Clear all": the labels of the switches that are on. */
-    private String enabled(int[][] labels, String[] keys, boolean[] defaults) {
+    /** "Select, Clear all": the labels of the switches that are on, in their saved order. */
+    private String enabled(int[][] labels, String[] keys, boolean[] defaults, String orderKey) {
         SharedPreferences p = SettingsProvider.prefs(this);
+        java.util.List<String> keyList = java.util.Arrays.asList(keys);
         StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < keys.length; i++) {
-            if (!p.getBoolean(keys[i], defaults[i])) continue;
+        for (String key : SettingsProvider.order(p.getString(orderKey, null), keys)) {
+            int i = keyList.indexOf(key);
+            if (!p.getBoolean(key, defaults[i])) continue;
             if (sb.length() > 0) sb.append(", ");
             sb.append(getString(labels[i][0]));
         }
@@ -241,25 +253,124 @@ public class SettingsActivity extends AppCompatActivity {
         return row;
     }
 
-    /** Rows with switches; tapping anywhere on a row flips its switch. */
-    private View[] toggles(ViewGroup list, int[][] labels, String[] keys, boolean[] defaults) {
+    /** A row with a switch for a boolean setting; tapping anywhere on it flips the switch. */
+    private View toggle(ViewGroup list, int title, int summary, String key, boolean def) {
+        View row = row(list, title, summary);
+        bindSwitch(row, key, def);
+        return row;
+    }
+
+    private void bindSwitch(View row, String key, boolean def) {
         SharedPreferences p = SettingsProvider.prefs(this);
-        View[] rows = new View[keys.length];
-        for (int i = 0; i < keys.length; i++) {
-            String key = keys[i];
-            View row = row(list, labels[i][0], labels[i][1]);
-            MaterialSwitch sw = row.findViewById(R.id.toggle);
-            sw.setVisibility(View.VISIBLE);
-            sw.setChecked(p.getBoolean(key, defaults[i]));
-            sw.setOnCheckedChangeListener((b, on) -> {
-                p.edit().putBoolean(key, on).apply();
-                // The launcher listens for this and applies the change right away.
-                getContentResolver().notifyChange(SettingsProvider.URI, null);
-            });
-            row.setOnClickListener(v -> sw.toggle());
-            rows[i] = row;
-        }
-        return rows;
+        MaterialSwitch sw = row.findViewById(R.id.toggle);
+        sw.setVisibility(View.VISIBLE);
+        sw.setOnCheckedChangeListener(null);
+        sw.setChecked(p.getBoolean(key, def));
+        sw.setOnCheckedChangeListener((b, on) -> {
+            p.edit().putBoolean(key, on).apply();
+            changed();
+        });
+        row.setOnClickListener(v -> sw.toggle());
+    }
+
+    /** The launcher listens for this and applies the change right away. */
+    private void changed() {
+        getContentResolver().notifyChange(SettingsProvider.URI, null);
+    }
+
+    /**
+     * Switch rows that can be dragged into a new order by their handle (or a long-press). The
+     * order is saved as soon as a row is dropped.
+     */
+    private void reorderable(LinearLayout list, int[][] labels, String[] keys, boolean[] defaults,
+            String orderKey) {
+        SharedPreferences p = SettingsProvider.prefs(this);
+        java.util.List<String> keyList = java.util.Arrays.asList(keys);
+        java.util.List<String> order = new java.util.ArrayList<>(
+                SettingsProvider.order(p.getString(orderKey, null), keys));
+        float dp = getResources().getDisplayMetrics().density;
+
+        RecyclerView rv = new RecyclerView(this);
+        rv.setLayoutManager(new LinearLayoutManager(this));
+        rv.setNestedScrollingEnabled(false);
+        rv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        rv.addItemDecoration(new RecyclerView.ItemDecoration() {
+            @Override
+            public void getItemOffsets(@NonNull android.graphics.Rect out, @NonNull View view,
+                    @NonNull RecyclerView parent, @NonNull RecyclerView.State state) {
+                out.top = parent.getChildAdapterPosition(view) > 0 ? Math.round(2 * dp) : 0;
+            }
+        });
+        ItemTouchHelper[] helper = new ItemTouchHelper[1];
+        RecyclerView.Adapter<RecyclerView.ViewHolder> adapter = new RecyclerView.Adapter<>() {
+            @NonNull
+            @Override
+            public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int type) {
+                View row = LayoutInflater.from(parent.getContext())
+                        .inflate(R.layout.item_setting, parent, false);
+                row.setTag(row.getBackground());  // The ripple, kept for tile().
+                return new RecyclerView.ViewHolder(row) { };
+            }
+
+            @android.annotation.SuppressLint("ClickableViewAccessibility")
+            @Override
+            public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+                View row = holder.itemView;
+                String key = order.get(position);
+                int i = keyList.indexOf(key);
+                ((TextView) row.findViewById(R.id.title)).setText(labels[i][0]);
+                ((TextView) row.findViewById(R.id.summary)).setText(labels[i][1]);
+                bindSwitch(row, key, defaults[i]);
+                View handle = row.findViewById(R.id.handle);
+                handle.setVisibility(View.VISIBLE);
+                handle.setOnTouchListener((v, e) -> {
+                    if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+                        helper[0].startDrag(holder);
+                    }
+                    return false;
+                });
+                tile(row, position, order.size());
+            }
+
+            @Override
+            public int getItemCount() {
+                return order.size();
+            }
+        };
+        helper[0] = new ItemTouchHelper(new ItemTouchHelper.SimpleCallback(
+                ItemTouchHelper.UP | ItemTouchHelper.DOWN, 0) {
+            @Override
+            public boolean onMove(@NonNull RecyclerView r, @NonNull RecyclerView.ViewHolder from,
+                    @NonNull RecyclerView.ViewHolder to) {
+                int a = from.getBindingAdapterPosition(), b = to.getBindingAdapterPosition();
+                java.util.Collections.swap(order, a, b);
+                adapter.notifyItemMoved(a, b);
+                return true;
+            }
+
+            @Override
+            public void onSwiped(@NonNull RecyclerView.ViewHolder holder, int direction) { }
+
+            @android.annotation.SuppressLint("NotifyDataSetChanged")
+            @Override
+            public void clearView(@NonNull RecyclerView r, @NonNull RecyclerView.ViewHolder holder) {
+                super.clearView(r, holder);
+                // Dropped: save the order, and round the corners for the rows' new places.
+                p.edit().putString(orderKey, String.join(",", order)).apply();
+                changed();
+                adapter.notifyDataSetChanged();
+            }
+        });
+        helper[0].attachToRecyclerView(rv);
+        rv.setAdapter(adapter);
+        list.addView(rv, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView hint = new TextView(this);
+        hint.setText(R.string.reorder_hint);
+        hint.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall);
+        hint.setTextColor(MaterialColors.getColor(hint, com.google.android.material.R.attr.colorOnSurfaceVariant));
+        hint.setPadding(Math.round(20 * dp), Math.round(10 * dp), Math.round(20 * dp), 0);
+        list.addView(hint);
     }
 
     /**
@@ -268,22 +379,28 @@ public class SettingsActivity extends AppCompatActivity {
      */
     private void group(LinearLayout list, View... rows) {
         float dp = getResources().getDisplayMetrics().density;
-        float outer = 24 * dp, inner = 4 * dp;
-        int color = MaterialColors.getColor(list, com.google.android.material.R.attr.colorSurfaceContainer);
         for (int i = 0; i < rows.length; i++) {
-            float top = i == 0 ? outer : inner;
-            float bottom = i == rows.length - 1 ? outer : inner;
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(color);
-            bg.setCornerRadii(new float[]{top, top, top, top, bottom, bottom, bottom, bottom});
             View row = rows[i];
-            // The tile behind, the row's own ripple on top (clipped to the tile's shape).
-            row.setBackground(new LayerDrawable(new Drawable[]{bg, row.getBackground()}));
-            row.setClipToOutline(true);
+            row.setTag(row.getBackground());
+            tile(row, i, rows.length);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             if (i > 0) lp.topMargin = Math.round(2 * dp);
             list.addView(row, lp);
         }
+    }
+
+    /** A row's rounded tile for its place in a group (the row's ripple kept on top). */
+    private void tile(View row, int index, int count) {
+        float dp = getResources().getDisplayMetrics().density;
+        float outer = 24 * dp, inner = 4 * dp;
+        float top = index == 0 ? outer : inner;
+        float bottom = index == count - 1 ? outer : inner;
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(MaterialColors.getColor(row, com.google.android.material.R.attr.colorSurfaceContainer));
+        bg.setCornerRadii(new float[]{top, top, top, top, bottom, bottom, bottom, bottom});
+        Drawable ripple = (Drawable) row.getTag();
+        row.setBackground(ripple != null ? new LayerDrawable(new Drawable[]{bg, ripple}) : bg);
+        row.setClipToOutline(true);
     }
 }

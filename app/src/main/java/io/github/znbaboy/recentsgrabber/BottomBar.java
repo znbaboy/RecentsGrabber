@@ -20,9 +20,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The recents bottom bar: [Screenshot] [Select] [Pin] [Clear all], each one optional (app
- * settings). Every button sits in an equal-width slot across the bar, so the spacing is the same
- * whichever buttons are shown. While Select is open (the card zoomed in) the buttons give way to
+ * The recents bottom bar: Screenshot, Select, Pin and Clear all, each optional and in the order
+ * chosen in the app. Every button sits in an equal-width slot across the bar, so the spacing is
+ * the same whichever buttons are shown. While Select is open (the card zoomed in) the buttons give way to
  * a round close (X) button, like Pixel Launcher.
  */
 final class BottomBar {
@@ -47,6 +47,10 @@ final class BottomBar {
     private final Button mSelect, mPin, mClearAll;
     private final ImageButton mClose;
     private final List<View> mSlots = new ArrayList<>();
+    /** Each button's slot, by its settings key, for ordering. */
+    private final java.util.Map<String, View> mSlotByKey = new java.util.HashMap<>();
+    /** Row index where the first slot goes. */
+    private final int mFirstSlot;
     private final View.OnAttachStateChangeListener mAttach;
 
     static BottomBar get() {
@@ -95,14 +99,15 @@ final class BottomBar {
         // The row spans the bar; every button gets an equal slot in it (fixed spacing).
         mRowWidth = row.getLayoutParams().width;
         row.getLayoutParams().width = ViewGroup.LayoutParams.MATCH_PARENT;
+        mFirstSlot = mShotIndex;
         int at = mShotIndex;
         if (mShot != null) {
             row.removeView(mShot);
-            row.addView(slot(mShot), at++);
+            row.addView(slot(mShot, BTN_SCREENSHOT), at++);
         }
-        row.addView(slot(mSelect), at++);
-        row.addView(slot(mPin), at++);
-        row.addView(slot(mClearAll), at);
+        row.addView(slot(mSelect, BTN_SELECT), at++);
+        row.addView(slot(mPin, BTN_PIN), at++);
+        row.addView(slot(mClearAll, BTN_CLEAR_ALL), at);
 
         mClose = closeButton(ctx, moduleCtx);
         actionsView.addView(mClose);
@@ -124,7 +129,7 @@ final class BottomBar {
     }
 
     /** Wraps a button in an equal-width slot that centres it. */
-    private View slot(View button) {
+    private View slot(View button, String key) {
         FrameLayout slot = new FrameLayout(button.getContext());
         slot.setTag(SLOT_TAG);
         slot.addView(button, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -136,14 +141,27 @@ final class BottomBar {
             ((TextView) button).setEllipsize(TextUtils.TruncateAt.END);
         }
         mSlots.add(slot);
+        mSlotByKey.put(key, slot);
         return slot;
     }
 
     /** Shows the buttons the app's settings ask for. Main thread. */
     void apply() {
+        // In the order chosen in the app.
+        int at = mFirstSlot;
+        for (String key : Settings.order(SettingsProvider.ORDER_BUTTONS, SettingsProvider.BUTTONS)) {
+            View slot = mSlotByKey.get(key);
+            if (slot == null || slot.getParent() != mRow) continue;
+            if (mRow.indexOfChild(slot) != at) {
+                mRow.removeView(slot);
+                mRow.addView(slot, at);
+            }
+            at++;
+        }
         setShown(mShot, Settings.on(BTN_SCREENSHOT, false));
         setShown(mSelect, Settings.on(BTN_SELECT, true));
-        setShown(mPin, Settings.on(BTN_PIN, false));
+        // Pin can live on the cards instead (CardPin).
+        setShown(mPin, Settings.on(BTN_PIN, false) && !Settings.on(SettingsProvider.PIN_ON_CARD, false));
         setShown(mClearAll, Settings.on(BTN_CLEAR_ALL, true));
         updatePin();
     }

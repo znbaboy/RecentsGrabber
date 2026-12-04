@@ -48,4 +48,9 @@
     <string name="search_summary">Search the web for the selection</string>
     <string name="translate_summary">Open the selection in Google Translate (needs the app)</string>
     <string name="close">Close</string>
+    <string name="reorder">Drag to reorder</string>
+    <string name="reorder_hint">Drag ⋮⋮ to change the order</string>
+    <string name="pin_place">Pin placement</string>
+    <string name="pin_on_card">Pin on cards</string>
+    <string name="pin_on_card_summary">Show Pin as a button on each card\'s top right instead of the bottom bar</string>
 </resources>

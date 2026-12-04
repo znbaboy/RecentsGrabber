@@ -130,9 +130,15 @@ final class Pins {
         }
         sChips.put(chip, text);
         decorate(chip);
+        CardPin.update(chip);
     }
 
-    private static void refreshChips() {
+    /** Every card header chip seen so far (still alive). */
+    static java.util.List<View> chips() {
+        return new ArrayList<>(sChips.keySet());
+    }
+
+    static void refreshChips() {
         for (View chip : new ArrayList<>(sChips.keySet())) decorate(chip);
     }
 
@@ -147,7 +153,8 @@ final class Pins {
         }
         if (title == null) return;
         Object task = chipTask(chip);
-        boolean pinned = task != null && isPinned(task);
+        // With the pin button on the card, the card shows it; no mark by the name.
+        boolean pinned = task != null && isPinned(task) && !CardPin.enabled();
         if (!pinned || Hook.sModuleCtx == null) {
             if (title.getText() != plain) title.setText(plain);
             return;
@@ -176,7 +183,7 @@ final class Pins {
     }
 
     /** The Task whose header this chip is. */
-    private static Object chipTask(View chip) {
+    static Object chipTask(View chip) {
         for (android.view.ViewParent p = chip.getParent(); p instanceof View; p = p.getParent()) {
             try {
                 for (Object c : (List<?>) Ref.call(p, "getTaskContainers")) {

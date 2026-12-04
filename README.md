@@ -20,16 +20,17 @@ The Select flow (request format, timing, long-press area) was reverse engineered
 - **Long-press** a card: selects the word, image or QR code under your finger, in place. Keep dragging to extend.
 - **Smart selection**: long-press part of an address, phone number etc. to get all of it.
 - **Select** button: zooms the card and highlights everything. Tap ✕ to back out.
-- **Text**: Copy, Select all, Share, Search, Translate (Google Translate).
+- **Text**: Copy, Select all, Share, Search, Translate (Google Translate). Choose and reorder them.
 - **Images**: Copy, Share, Save, Search (Google Lens if installed). Drag the crop corners.
 - **QR codes**: Open, Copy, Share.
 - Fast: the card is read halfway through the long-press, and the system takes the snapshot itself.
 - **Languages**: whatever Android System Intelligence reads on your device, same as Pixel Launcher (Chinese isn't read on all devices).
 
 **Recents bottom bar**
-- Pick any of **Screenshot**, **Select**, **Pin** and **Clear all**, in evenly spaced slots.
+- Pick any of **Screenshot**, **Select**, **Pin** and **Clear all**, in any order, in evenly spaced slots.
 - The Clear all at the end of the card list is removed.
 - **Pin**: pinned apps stay in recents. Clear all skips them, their card springs back when swiped, and a pin shows next to their name.
+- **Pin on cards** (optional): a pin button on each card's top right instead of in the bottom bar.
 
 **App**
 - Material 3 settings with a description for every option; changes apply instantly.
@@ -50,8 +51,8 @@ The app shows whether the launcher is running the current version and whether An
 
 ## Settings
 Changes apply right away, no launcher restart.
-- Which buttons recents shows
-- Which popup actions show
+- Which buttons recents shows, their order, and where Pin goes
+- Which popup actions show, and their order
 - Status: module, Android System Intelligence, Google Translate
 
 ## Build
@@ -61,7 +62,7 @@ Changes apply right away, no launcher restart.
 
 ## How it works
 - `Hook` hooks the launcher's recents views.
-- `BottomBar` builds the bottom buttons; `Pins` keeps pinned apps in recents.
+- `BottomBar` builds the bottom buttons; `Pins` keeps pinned apps in recents; `CardPin` puts Pin on the cards.
 - `Settings` follows the app's settings, so changes apply right away.
 - `LongPress` detects a long-press on a card. Like Pixel, it asks for the card's content halfway through the hold.
 - `Asi` sends the request to Android System Intelligence (the system takes the snapshot itself) and turns the reply into words, boxes, images and codes.

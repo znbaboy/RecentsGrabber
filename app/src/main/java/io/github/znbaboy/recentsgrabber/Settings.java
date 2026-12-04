@@ -25,6 +25,12 @@ final class Settings {
         return b == null ? def : b.getBoolean(key, def);
     }
 
+    /** The saved order of a list of keys (see {@link SettingsProvider#order}). */
+    static java.util.List<String> order(String key, String[] defaults) {
+        Bundle b = sValues;
+        return SettingsProvider.order(b == null ? null : b.getString(key), defaults);
+    }
+
     /** Fetches the settings and follows the app's changes from now on. Main thread. */
     static void start(Context ctx) {
         Context app = ctx.getApplicationContext();
@@ -72,5 +78,7 @@ final class Settings {
         Pins.load(b);
         BottomBar bar = BottomBar.get();
         if (bar != null) bar.apply();
+        Pins.refreshChips();  // Pin mark by the name, or not (pin on the card).
+        CardPin.refreshAll();
     }
 }
