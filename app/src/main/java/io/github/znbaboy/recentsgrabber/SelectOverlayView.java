@@ -103,6 +103,9 @@ public class SelectOverlayView extends View {
     private final Paint mCropStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint mCropCorner = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint mShimmerPaint = new Paint();
+    private final Matrix mShimmerMatrix = new Matrix();
+    private LinearGradient mShimmerShader;
+    private float mShimmerBand;
     private final RectF mTmp = new RectF();
 
     private final Runnable mLongPress = this::onLongPress;
@@ -291,8 +294,15 @@ public class SelectOverlayView extends View {
             if (mShimmerAnim == null) return;
             float band = Math.max(w, h) * 0.6f;
             float x = -band + (w + 2 * band) * mShimmer;
-            mShimmerPaint.setShader(new LinearGradient(x - band, 0, x, h * 0.35f,
-                    new int[]{0x00FFFFFF, 0x38FFFFFF, 0x00FFFFFF}, null, Shader.TileMode.CLAMP));
+            if (mShimmerShader == null || mShimmerBand != band) {
+                // One gradient per size, slid across with its matrix while it animates.
+                mShimmerBand = band;
+                mShimmerShader = new LinearGradient(-band, 0, 0, h * 0.35f,
+                        new int[]{0x00FFFFFF, 0x38FFFFFF, 0x00FFFFFF}, null, Shader.TileMode.CLAMP);
+                mShimmerPaint.setShader(mShimmerShader);
+            }
+            mShimmerMatrix.setTranslate(x, 0);
+            mShimmerShader.setLocalMatrix(mShimmerMatrix);
             canvas.drawRect(0, 0, w, h, mShimmerPaint);
             return;
         }

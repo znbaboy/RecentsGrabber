@@ -1,6 +1,6 @@
 # Recents Grabber
 
-LSPosed module that brings Pixel Launcher's recents **Select** to LineageOS (Launcher3 / Trebuchet), with **Clear all** moved to the bottom bar.
+LSPosed module that brings Pixel Launcher's recents **Select** to LineageOS (Launcher3 / Trebuchet), plus a customizable bottom bar with **Clear all** and **Pin**.
 
 Cards are read the same way Pixel Launcher reads them: by **Android System Intelligence**, through Android's content suggestions service.
 
@@ -10,19 +10,31 @@ The Select flow (request format, timing, long-press area) was reverse engineered
 
 <p align="center">
   <img src="docs/long-press.png" width="200" alt="Long-press selects text in place">
-  <img src="docs/select.png" width="200" alt="Select button highlights all text">
+  <img src="docs/select.png" width="200" alt="Select button highlights all text, X to back out">
   <img src="docs/image.png" width="200" alt="Long-press selects an image">
   <img src="docs/settings.png" width="200" alt="Settings">
 </p>
 
 ## Features
+**Select (like Pixel Launcher)**
 - **Long-press** a card: selects the word, image or QR code under your finger, in place. Keep dragging to extend.
 - **Smart selection**: long-press part of an address, phone number etc. to get all of it.
-- **Select** button: zooms the card and highlights everything, like Pixel.
+- **Select** button: zooms the card and highlights everything. Tap ✕ to back out.
 - **Text**: Copy, Select all, Share, Search, Translate (Google Translate).
 - **Images**: Copy, Share, Save, Search (Google Lens if installed). Drag the crop corners.
 - **QR codes**: Open, Copy, Share.
-- **Clear all** in the bottom bar; the one at the end of the list is gone.
+- Fast: the card is read halfway through the long-press, and the system takes the snapshot itself.
+- **Languages**: whatever Android System Intelligence reads on your device, same as Pixel Launcher (Chinese isn't read on all devices).
+
+**Recents bottom bar**
+- Pick any of **Screenshot**, **Select**, **Pin** and **Clear all**, in evenly spaced slots.
+- The Clear all at the end of the card list is removed.
+- **Pin**: pinned apps stay in recents. Clear all skips them, their card springs back when swiped, and a pin shows next to their name.
+
+**App**
+- Material 3 settings with a description for every option; changes apply instantly.
+- Status checks: module running, Android System Intelligence ready, Google Translate installed (tap to install if missing).
+- Updates load without a reboot (LSPosed hot reload).
 
 ## Requirements
 - LineageOS 23/24 with its stock launcher (`com.android.launcher3`) as the recents provider
@@ -32,12 +44,15 @@ The Select flow (request format, timing, long-press area) was reverse engineered
 ## Install
 1. Install the APK from [Releases](../../releases).
 2. Enable it in LSPosed (scope: System Launcher).
-3. Restart the launcher (or reboot) once. Later updates load on their own.
+3. **Force stop the launcher once** (Settings → Apps → see all → Trebuchet / Launcher3 → Force stop) or reboot. Only needed the first time; later updates and settings changes apply on their own.
 
 The app shows whether the launcher is running the current version and whether Android System Intelligence is ready.
 
 ## Settings
+Changes apply right away, no launcher restart.
+- Which buttons recents shows
 - Which popup actions show
+- Status: module, Android System Intelligence, Google Translate
 
 ## Build
 ```
@@ -45,7 +60,9 @@ The app shows whether the launcher is running the current version and whether An
 ```
 
 ## How it works
-- `Hook` hooks the launcher's recents views and adds the buttons.
+- `Hook` hooks the launcher's recents views.
+- `BottomBar` builds the bottom buttons; `Pins` keeps pinned apps in recents.
+- `Settings` follows the app's settings, so changes apply right away.
 - `LongPress` detects a long-press on a card. Like Pixel, it asks for the card's content halfway through the hold.
 - `Asi` sends the request to Android System Intelligence (the system takes the snapshot itself) and turns the reply into words, boxes, images and codes.
 - `SelectSession` / `SelectOverlayView` draw the selection and its popup.

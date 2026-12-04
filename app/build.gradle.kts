@@ -31,4 +31,6 @@ android {
 dependencies {
     // Modern LSPosed API (libxposed); provided by the framework at runtime.
     compileOnly("io.github.libxposed:api:102.0.0")
+    // Material 3 for the settings screen.
+    implementation("com.google.android.material:material:1.14.0")
 }

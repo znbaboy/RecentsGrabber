@@ -2,7 +2,6 @@ package io.github.znbaboy.recentsgrabber;
 
 import android.content.Context;
 import android.graphics.Bitmap;
-import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -10,9 +9,6 @@ import android.util.Log;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
@@ -32,17 +28,20 @@ import io.github.libxposed.api.XposedModule;
  *
  * <p>What it does to recents:
  * <ul>
- *   <li>The bottom bar becomes [Select] [Clear all], like Pixel Launcher (Screenshot stays in the
- *       card's long-press menu, and the Clear all page at the end of the card list goes away).</li>
+ *   <li>The bottom bar gets [Screenshot] [Select] [Pin] [Clear all], each optional, in equal
+ *       slots (the Clear all page at the end of the card list goes away). Pinned apps survive
+ *       Clear all.</li>
  *   <li>Select (the button, or a long-press on a card) lets you pick text, images and QR codes on
  *       the card. The card is read the same way Pixel Launcher reads it: by Android System
  *       Intelligence, through the system's content suggestions service (see {@link Asi}).</li>
  * </ul>
  *
- * <p>Files: {@link LongPress} detects long-presses on cards, {@link SelectSession} runs one Select
+ * <p>Files: {@link BottomBar} builds the bottom buttons, {@link Pins} keeps pinned apps through
+ * Clear all, {@link LongPress} detects long-presses on cards, {@link SelectSession} runs one Select
  * session (overlay, popup, actions), {@link SelectOverlayView} draws and handles the selection,
- * {@link Asi} talks to Android System Intelligence and {@link Ref} is a small reflection helper.
- * Everything here runs inside the launcher's process; the module's own app only holds settings.
+ * {@link Asi} talks to Android System Intelligence, {@link Settings} follows the app's settings
+ * and {@link Ref} is a small reflection helper. All of these run inside the launcher's process;
+ * the module's own app ({@link SettingsActivity}, {@link SettingsProvider}) only holds settings.
  */
 public class Hook extends XposedModule {
 
@@ -56,12 +55,16 @@ public class Hook extends XposedModule {
     private static final String RECENTS_VIEW = "com.android.quickstep.views.RecentsView";
     private static final String LAUNCHER_RECENTS_VIEW = "com.android.quickstep.views.LauncherRecentsView";
     private static final String CLEAR_ALL_BUTTON = "com.android.quickstep.views.ClearAllButton";
+    private static final String TASK_VIEW = "com.android.quickstep.views.TaskView";
+    private static final String ICON_CHIP = "com.android.quickstep.views.IconAppChipView";
 
     /** The overlay of the card the bottom bar last acted for: fallback when Select is tapped. */
     private static WeakReference<Object> sLastOverlay = new WeakReference<>(null);
     /** The module's own package context, for its strings and icons inside the launcher. */
     static Context sModuleCtx;
     private static Hook sModule;
+    /** The launcher's class loader, handed to the next version on hot reload. */
+    private static ClassLoader sLauncherCl;
 
     /** Logs through LSPosed (shown in its log screen), or logcat before the module is loaded. */
     static void log(String msg) {
@@ -131,6 +134,7 @@ public class Hook extends XposedModule {
         Class<?> recents = Ref.findClass(RECENTS_VIEW, cl);
         if (recents != null) {
             hookListClearAll(recents, Ref.findClass(CLEAR_ALL_BUTTON, cl));
+            hookPins(recents, Ref.findClass(TASK_VIEW, cl), Ref.findClass(ICON_CHIP, cl));
             hookLeavingRecents(recents);
             hookTouches(recents);
         }
@@ -140,7 +144,8 @@ public class Hook extends XposedModule {
     private void hookActionsBar(Class<?> actionsView) throws NoSuchMethodException {
         hookAfter(actionsView.getDeclaredMethod("onFinishInflate"), a -> {
             try {
-                addSelectButton((ViewGroup) a[0]);
+                BottomBar.install((ViewGroup) a[0]);
+                reportVersion(((View) a[0]).getContext());
             } catch (Exception e) {
                 throw new RuntimeException(e);
             }
@@ -153,7 +158,8 @@ public class Hook extends XposedModule {
             List<?> args = (List<?>) a[1];
             if (args.size() > 1 && args.get(1) != null) {
                 sLastOverlay = new WeakReference<>(a[0]);
-                refreshSettings(a[0]);
+                BottomBar bar = BottomBar.get();
+                if (bar != null) bar.updatePin();  // Pin / Unpin for this card.
             }
         });
         // Leaving the zoomed-in (modal) state (back, outside tap, launching) ends Select.
@@ -199,6 +205,39 @@ public class Hook extends XposedModule {
         }
     }
 
+    /** Pinned apps survive Clear all and swipes; their cards get a pin in the header. */
+    private void hookPins(Class<?> recents, Class<?> taskView, Class<?> iconChip) {
+        // A card the launcher thinks it can't remove stretches when swiped up and springs back,
+        // and its menu has no Remove: pinned cards get exactly that.
+        for (Method m : methods(recents, "canRemoveTaskView")) {
+            hook(m).intercept(chain -> {
+                Object view = chain.getArg(0);
+                if (view instanceof View && Pins.taskViewPinned((View) view)) return false;
+                return chain.proceed();
+            });
+        }
+        if (taskView != null) {
+            for (Method m : methods(recents, "dismissAllTasks")) {
+                hook(m).intercept(chain -> {
+                    try {
+                        if (Pins.dismissAllExceptPinned((ViewGroup) chain.getThisObject(), taskView)) {
+                            return null;
+                        }
+                    } catch (Throwable t) {
+                        log("clear all with pins: " + t);
+                    }
+                    return chain.proceed();
+                });
+            }
+        }
+        if (iconChip != null) {
+            for (Method m : methods(iconChip, "setText")) {
+                if (m.getParameterCount() != 1) continue;
+                hookAfter(m, a -> Pins.onChipText((View) a[0], (CharSequence) ((List<?>) a[1]).get(0)));
+            }
+        }
+    }
+
     /** Leaving recents (home, opening an app, a new swipe up) clears the selection. */
     private void hookLeavingRecents(Class<?> recents) {
         for (Method m : methods(recents, "reset", "onGestureAnimationStart", "setOverlayEnabled")) {
@@ -235,97 +274,9 @@ public class Hook extends XposedModule {
                 });
     }
 
-    /** Picks up popup-setting changes made in the app while recents was away. */
-    private static void refreshSettings(Object overlay) {
-        try {
-            Object c = Ref.get(overlay, "mTaskContainer");
-            SelectSession.refreshSettings(((View) Ref.call(c, "getSnapshotView")).getContext());
-        } catch (Throwable ignored) { }
-    }
-
-    // ---- Bottom bar -------------------------------------------------------------------------
-
-    /**
-     * Turns the bottom bar into [Select] [Clear all]: hides Screenshot and adds two buttons styled
-     * like it. Also hooks up hiding the Clear all page at the end of the card list.
-     */
-    private static void addSelectButton(ViewGroup actionsView) throws Exception {
-        Context ctx = actionsView.getContext();
-        String pkg = ctx.getApplicationContext().getPackageName();
-
-        // The row of buttons, by id, else by field name.
-        LinearLayout bar = null;
-        int barId = actionsView.getResources().getIdentifier("action_buttons", "id", pkg);
-        if (barId != 0) bar = actionsView.findViewById(barId);
-        if (bar == null) {
-            bar = (LinearLayout) Ref.get(actionsView, "mActionButtons");
-        }
-        if (bar == null) return;
-
-        int shotId = actionsView.getResources().getIdentifier("action_screenshot", "id", pkg);
-        View shot = shotId != 0 ? actionsView.findViewById(shotId) : null;
-
-        Context moduleCtx = ctx.createPackageContext(MODULE, Context.CONTEXT_IGNORE_SECURITY);
-        sModuleCtx = moduleCtx;
-
-        Button button = styledButton(ctx, shot, moduleCtx.getString(R.string.action_select),
-                moduleCtx.getDrawable(R.drawable.ic_select));
-        button.setEnabled(bar.isEnabled());
-
-        // Pixel Launcher spreads its two actions wider than AOSP's 16dp.
-        int spacing = Math.round(36 * actionsView.getResources().getDisplayMetrics().density);
-
-        // Row becomes [Select] [Clear all]; Screenshot stays in the long-press task menu.
-        int index = shot != null ? bar.indexOfChild(shot) : 0;
-        if (shot != null) shot.setVisibility(View.GONE);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bar.addView(button, index, lp);
-
-        Button clearAll = styledButton(ctx, shot, moduleCtx.getString(R.string.clear_all),
-                moduleCtx.getDrawable(R.drawable.ic_clear_all));
-        clearAll.setEnabled(bar.isEnabled());
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.setMarginStart(spacing);
-        bar.addView(clearAll, index + 1, clp);
-        clearAll.setOnClickListener(v -> onClearAll(actionsView, pkg));
-
-        button.setOnClickListener(v -> onSelect(actionsView, moduleCtx));
-        // Each time recents shows: fresh settings, list Clear all hidden. Hidden: Select ends.
-        View.OnAttachStateChangeListener attach = new View.OnAttachStateChangeListener() {
-            @Override public void onViewAttachedToWindow(View v) {
-                SelectSession.refreshSettings(ctx);
-                View rv = findRecentsView(actionsView);
-                if (rv != null) hideListClearAll(rv, pkg);
-            }
-            @Override public void onViewDetachedFromWindow(View v) {
-                SelectSession s = SelectSession.active();
-                if (s != null) s.end(false);
-            }
-        };
-        actionsView.addOnAttachStateChangeListener(attach);
-
-        View recentsView = findRecentsView(actionsView);
-        if (recentsView != null) hideListClearAll(recentsView, pkg);
-        sActionsView = new WeakReference<>(actionsView);
-        sAttach = attach;
-        sAdded.add(new WeakReference<>(button));
-        sAdded.add(new WeakReference<>(clearAll));
-        sHiddenShot = shot != null ? new WeakReference<>(shot) : null;
-        reportVersion(ctx);
-        log("v" + VERSION + " buttons added");
-    }
-
     // ---- Hot reload: an updated module takes over the running launcher -------------------
     // LSPosed's autoHotReload swaps in a new module version without restarting the launcher.
     // The old version removes what it added; the new one hooks again and re-adds its buttons.
-
-    private static WeakReference<ViewGroup> sActionsView;
-    private static View.OnAttachStateChangeListener sAttach;
-    private static final List<WeakReference<View>> sAdded = new ArrayList<>();
-    private static WeakReference<View> sHiddenShot;
-    private static ClassLoader sLauncherCl;
 
     /** Old code: undo everything this generation put into the launcher, hand over to the new one. */
     @Override
@@ -337,17 +288,10 @@ public class Hook extends XposedModule {
                 SelectSession s = SelectSession.active();
                 if (s != null) s.end(true);
                 LongPress.reset();
-                for (WeakReference<View> r : sAdded) {
-                    View v = r.get();
-                    if (v != null && v.getParent() instanceof ViewGroup) {
-                        ((ViewGroup) v.getParent()).removeView(v);
-                    }
-                }
-                sAdded.clear();
-                View shot = sHiddenShot != null ? sHiddenShot.get() : null;
-                if (shot != null) shot.setVisibility(View.VISIBLE);
-                ViewGroup av = sActionsView != null ? sActionsView.get() : null;
-                if (av != null && sAttach != null) av.removeOnAttachStateChangeListener(sAttach);
+                BottomBar bar = BottomBar.get();
+                ViewGroup av = bar != null ? bar.actionsView() : null;
+                if (bar != null) bar.remove();
+                Pins.clearMarks();
                 state[0] = sLauncherCl;
                 state[1] = av;
             } catch (Throwable t) {
@@ -365,8 +309,6 @@ public class Hook extends XposedModule {
         }
         Asi.shutdown();
         param.setSavedInstanceState(state);
-        sActionsView = null;
-        sAttach = null;
         sLastOverlay = new WeakReference<>(null);
         sModuleCtx = null;
         sModule = null;
@@ -393,7 +335,7 @@ public class Hook extends XposedModule {
         if (actionsView != null) {
             new Handler(Looper.getMainLooper()).post(() -> {
                 try {
-                    addSelectButton(actionsView);
+                    BottomBar.install(actionsView);
                 } catch (Throwable t) {
                     log("re-add buttons: " + t);
                 }
@@ -403,7 +345,7 @@ public class Hook extends XposedModule {
     }
 
     /** Tells the app which version the launcher runs and whether ASI is there (its status). */
-    private static void reportVersion(Context ctx) {
+    static void reportVersion(Context ctx) {
         Context app = ctx.getApplicationContext();
         new Thread(() -> {  // Off the main thread: the app's process may have to start.
             try {
@@ -415,96 +357,29 @@ public class Hook extends XposedModule {
         }, TAG + "-hello").start();
     }
 
-    /** A button in the launcher's OverviewActionButton style, matched to Screenshot. */
-    private static Button styledButton(Context ctx, View shot, CharSequence text, Drawable icon) {
-        // The themed context applies the launcher's button style, tint included.
-        Button b = new Button(ctx);
-        b.setText(text);
-        b.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, null, null, null);
-        if (shot instanceof TextView) {
-            TextView ref = (TextView) shot;
-            b.setTypeface(ref.getTypeface());
-            b.setTextColor(ref.getTextColors());
-            if (ref.getCompoundDrawableTintList() != null) {
-                b.setCompoundDrawableTintList(ref.getCompoundDrawableTintList());
-            }
-            b.setCompoundDrawablePadding(ref.getCompoundDrawablePadding());
-        }
-        return b;
-    }
-
-    /** Runs recents' own Clear all, so its dismiss animation and logic are used as-is. */
-    private static void onClearAll(ViewGroup actionsView, String pkg) {
-        SelectSession s = SelectSession.active();
-        if (s != null) s.end(true);
-        View recents = findRecentsView(actionsView);
-        if (recents == null) return;
-        // Recents' own Clear all (animation and all): its hidden button still holds the action;
-        // a click from code runs it even though taps on that button are blocked.
-        int id = recents.getResources().getIdentifier("clear_all", "id", pkg);
-        View button = id != 0 ? recents.findViewById(id) : null;
-        if (button != null && button.performClick()) return;
-        try {
-            Ref.call(recents, "dismissAllTasks", recents);
-        } catch (Throwable t) {
-            log("clear all failed: " + t);
-        }
-    }
-
-    /** Clear all lives in the bottom bar now: the one at the end of the card list goes away. */
-    private static void hideListClearAll(View recents, String pkg) {
-        try {
-            int id = recents.getResources().getIdentifier("clear_all", "id", pkg);
-            View button = id != 0 ? recents.findViewById(id) : null;
-            if (button != null) {
-                button.setOnTouchListener((v, e) -> true);  // Taps do nothing.
-                button.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-                button.invalidate();
-            }
-            // The list ends at the last card instead of scrolling on to that button.
-            Ref.call(recents, "setDisallowScrollToClearAll", true);
-        } catch (Throwable t) {
-            log("hide list clear all: " + t);
-        }
-    }
-
-    /** RecentsView, from the launcher activity that hosts the bar (its "overview panel"). */
-    private static View findRecentsView(View actionsView) {
-        Context c = actionsView.getContext();
-        while (c != null) {
-            try {
-                Object panel = Ref.call(c, "getOverviewPanel");
-                if (panel instanceof View) return (View) panel;
-            } catch (Throwable ignored) { }
-            c = c instanceof android.content.ContextWrapper
-                    ? ((android.content.ContextWrapper) c).getBaseContext() : null;
-        }
-        return null;
-    }
-
     // ---- Starting Select ----------------------------------------------------------------
 
     /** The Select button: zooms into the current card and shows all its text (or ends Select). */
-    private static void onSelect(ViewGroup actionsView, Context moduleCtx) {
-        Context ctx = actionsView.getContext();
+    static void onSelect(ViewGroup actionsView, Context moduleCtx) {
         SelectSession active = SelectSession.active();
         if (active != null) {
             active.end(true);
             return;
         }
+        Object overlay = currentOverlay(actionsView);
+        if (overlay != null) startSelect(actionsView.getContext(), moduleCtx, overlay, null, true);
+    }
 
-        // The bar's callbacks belong to the overlay of the card it currently acts for.
-        Object overlay = null;
+    /** The TaskOverlay of the card the bottom bar currently acts for, or null. */
+    static Object currentOverlay(ViewGroup actionsView) {
+        // The bar's callbacks belong to that card's overlay.
         Object callbacks = Ref.get(actionsView, "mCallbacks");
         if (callbacks != null) {
             try {
-                overlay = Ref.outer(callbacks);
+                return Ref.outer(callbacks);
             } catch (Throwable ignored) { }
         }
-        if (overlay == null) overlay = sLastOverlay.get();
-        if (overlay == null) return;
-
-        startSelect(ctx, moduleCtx, overlay, null, true);
+        return sLastOverlay.get();
     }
 
     /**

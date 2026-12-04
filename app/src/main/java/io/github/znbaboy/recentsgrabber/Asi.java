@@ -283,7 +283,10 @@ final class Asi {
     static Bundle parse(Bundle extras) {
         if (extras == null) return null;
         Bundle contents = extras.getBundle("Contents");
-        if (contents == null) return null;
+        if (contents == null) {
+            Hook.log("ASI reply without contents: " + extras.keySet());
+            return null;
+        }
         ArrayList<Bundle> groups = bundles(contents, "contentGroups");
         if (groups == null) return new Bundle();
 
@@ -297,6 +300,10 @@ final class Asi {
         List<Integer> smart = new ArrayList<>();
         Map<Long, Integer> lineIndex = new HashMap<>();
         List<RectF> lineBoxes = new ArrayList<>();
+        int rectCount = 0, dropped = 0, duplicates = 0;
+        // ASI can describe the same screen in more than one group (Pixel shows one group at a
+        // time); the same word in the same place is kept once.
+        Map<String, Integer> seen = new HashMap<>();
 
         for (int g = 0; g < groups.size(); g++) {
             Bundle group = groups.get(g);
@@ -309,6 +316,7 @@ final class Asi {
                 wordOf[i] = -1;
                 Bundle cr = rects.get(i);
                 if (cr == null) continue;
+                rectCount++;
                 Bundle rb = cr.getBundle("rect");
                 if (rb == null) continue;
                 float l = rb.getFloat("left"), t = rb.getFloat("top");
@@ -326,7 +334,14 @@ final class Asi {
                     String v = !TextUtils.isEmpty(text) ? text : cr.getString("contentUri");
                     codes.add(box);
                     codeValues.add(v != null ? v : "");
-                } else if (!TextUtils.isEmpty(text)) {
+                } else if (TextUtils.isEmpty(text)) {
+                    dropped++;
+                } else if (seen.containsKey(key(text, box))) {
+                    // Smart selections in this group still point at the word kept earlier.
+                    wordOf[i] = seen.get(key(text, box));
+                    duplicates++;
+                } else {
+                    seen.put(key(text, box), texts.size());
                     long key = ((long) g << 32) | (cr.getInt("lineId") & 0xffffffffL);
                     Integer line = lineIndex.get(key);
                     if (line == null) {
@@ -362,6 +377,11 @@ final class Asi {
             }
         }
 
+        // Counts only (never the screen's text) in the LSPosed log, for troubleshooting.
+        Hook.log("ASI reply: " + groups.size() + " groups, " + rectCount + " boxes, "
+                + texts.size() + " words, " + duplicates + " duplicates, " + dropped + " empty, "
+                + objects.size() + " images, " + codes.size() + " codes");
+
         Bundle out = new Bundle();
         out.putStringArray(KEY_TEXTS, texts.toArray(new String[0]));
         out.putFloatArray(KEY_BOXES, flat(boxes));
@@ -382,6 +402,12 @@ final class Asi {
         for (int i = 0; i < sm.length; i++) sm[i] = smart.get(i);
         out.putIntArray(KEY_SMART, sm);
         return out;
+    }
+
+    /** A word and where it is, to spot the same word repeated in another group. */
+    private static String key(String text, float[] box) {
+        return text + '@' + Math.round(box[0]) + ',' + Math.round(box[1]) + ','
+                + Math.round(box[2]) + ',' + Math.round(box[3]);
     }
 
     @SuppressWarnings("deprecation")

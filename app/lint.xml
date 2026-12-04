@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Most of this module runs inside the launcher's process. Checks that don't fit that are off: -->
+<lint>
+    <!-- AppCompat isn't used inside the launcher. -->
+    <issue id="UseCompatLoadingForDrawables" severity="ignore" />
+    <issue id="UseCompatTextViewDrawableApis" severity="ignore" />
+    <!-- The launcher's views and resources can only be found by name. -->
+    <issue id="DiscouragedApi" severity="ignore" />
+    <!-- The content suggestions service is a system API, reached by reflection. -->
+    <issue id="PrivateApi" severity="ignore" />
+    <!-- One launcher process holds one set of these; hot reload clears them. -->
+    <issue id="StaticFieldLeak" severity="ignore" />
+    <!-- Swallowing taps on the hidden end-of-list Clear all is the point. -->
+    <issue id="ClickableViewAccessibility" severity="ignore" />
+    <!-- The settings provider only answers the launcher and this app (callerAllowed). -->
+    <issue id="ExportedContentProvider" severity="ignore" />
+</lint>

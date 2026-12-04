@@ -9,7 +9,11 @@ import android.net.Uri;
 import android.os.Binder;
 import android.os.Bundle;
 
-/** The hooked launcher reads the popup settings here and reports the module version it runs. */
+/**
+ * The hooked launcher reads its settings here (popup actions, bottom buttons, pinned apps),
+ * saves pins, and reports the module version it runs. The app announces changes on {@link #URI}
+ * so the launcher applies them at once.
+ */
 public class SettingsProvider extends ContentProvider {
 
     static final String AUTHORITY = Hook.MODULE + ".settings";
@@ -17,7 +21,16 @@ public class SettingsProvider extends ContentProvider {
     static final String METHOD_HELLO = "hello";
     static final String METHOD_SETTINGS = "settings";
     static final String METHOD_ASI = "asi";
-    static final String[] KEYS = {"act_copy", "act_select_all", "act_share", "act_search", "act_translate"};
+    /** Pins (extras non-null) or unpins (extras null) the "package:userId" in arg. */
+    static final String METHOD_PIN = "pin";
+    static final String KEY_PINNED = "pinned";
+
+    /** Popup actions: all on by default. */
+    static final String[] ACTIONS = {"act_copy", "act_select_all", "act_share", "act_search", "act_translate"};
+    /** Bottom buttons and their defaults: [Select] [Clear all], like Pixel Launcher. */
+    static final String[] BUTTONS = {BottomBar.BTN_SCREENSHOT, BottomBar.BTN_SELECT,
+            BottomBar.BTN_PIN, BottomBar.BTN_CLEAR_ALL};
+    static final boolean[] BUTTON_DEFAULTS = {false, true, false, true};
 
     static SharedPreferences prefs(Context ctx) {
         return ctx.getSharedPreferences("recents", Context.MODE_PRIVATE);
@@ -38,7 +51,20 @@ public class SettingsProvider extends ContentProvider {
                 p.edit().putBoolean("asi", "1".equals(arg)).apply();
                 return out;
             case METHOD_SETTINGS:
-                for (String k : KEYS) out.putBoolean(k, p.getBoolean(k, true));
+                for (String k : ACTIONS) out.putBoolean(k, p.getBoolean(k, true));
+                for (int i = 0; i < BUTTONS.length; i++) {
+                    out.putBoolean(BUTTONS[i], p.getBoolean(BUTTONS[i], BUTTON_DEFAULTS[i]));
+                }
+                out.putStringArrayList(KEY_PINNED,
+                        new java.util.ArrayList<>(p.getStringSet(KEY_PINNED, java.util.Collections.emptySet())));
+                return out;
+            case METHOD_PIN:
+                if (arg == null) return null;
+                java.util.Set<String> pinned = new java.util.HashSet<>(
+                        p.getStringSet(KEY_PINNED, java.util.Collections.emptySet()));
+                if (extras != null) pinned.add(arg);
+                else pinned.remove(arg);
+                p.edit().putStringSet(KEY_PINNED, pinned).apply();
                 return out;
             default:
                 return null;

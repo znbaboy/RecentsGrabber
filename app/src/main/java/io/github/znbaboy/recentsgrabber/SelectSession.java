@@ -105,7 +105,7 @@ final class SelectSession implements SelectOverlayView.Listener {
         if (recentsView == null || snapshot == null) return;
 
         if (!Asi.available(ctx)) {
-            Toast.makeText(ctx.getApplicationContext(), moduleCtx.getString(R.string.asi_missing),
+            Toast.makeText(ctx.getApplicationContext(), moduleCtx.getString(R.string.asi_missing_toast),
                     Toast.LENGTH_LONG).show();
             return;
         }
@@ -124,7 +124,11 @@ final class SelectSession implements SelectOverlayView.Listener {
         s.mOverlay.setShowAll(modal);
         // Recents hidden or launcher left by any route: drop the selection.
         s.mOverlay.setOnHidden(() -> s.end(false));
-        if (modal) Ref.call(recentsView, "setModalStateEnabled", taskId, true);
+        if (modal) {
+            Ref.call(recentsView, "setModalStateEnabled", taskId, true);
+            BottomBar bar = BottomBar.get();
+            if (bar != null) bar.showClose(true);  // Pixel's X replaces the buttons.
+        }
         s.read();
     }
 
@@ -229,15 +233,14 @@ final class SelectSession implements SelectOverlayView.Listener {
             if (mRegion == null && mCode == null) dismissToolbar();
             return;
         }
-        syncSettings(mCtx);
         mRegion = null;
         mCode = null;
         java.util.List<Object[]> actions = new java.util.ArrayList<>();
-        if (on("act_copy")) actions.add(new Object[]{R.string.copy, (Runnable) this::copy});
-        if (on("act_select_all")) actions.add(new Object[]{R.string.select_all, (Runnable) () -> mOverlay.selectAll()});
-        if (on("act_share")) actions.add(new Object[]{R.string.share, (Runnable) this::share});
-        if (on("act_search")) actions.add(new Object[]{R.string.search, (Runnable) this::search});
-        if (on("act_translate") && translateIntent(text) != null) {
+        if (Settings.on("act_copy", true)) actions.add(new Object[]{R.string.copy, (Runnable) this::copy});
+        if (Settings.on("act_select_all", true)) actions.add(new Object[]{R.string.select_all, (Runnable) () -> mOverlay.selectAll()});
+        if (Settings.on("act_share", true)) actions.add(new Object[]{R.string.share, (Runnable) this::share});
+        if (Settings.on("act_search", true)) actions.add(new Object[]{R.string.search, (Runnable) this::search});
+        if (Settings.on("act_translate", true) && translateIntent(text) != null) {
             actions.add(new Object[]{R.string.translate, (Runnable) this::translate});
         }
         if (actions.isEmpty()) return;
@@ -265,28 +268,26 @@ final class SelectSession implements SelectOverlayView.Listener {
             dismissToolbar();
             return;
         }
-        syncSettings(mCtx);
         mSelection = null;
         mCode = null;
         java.util.List<Object[]> actions = new java.util.ArrayList<>();
-        if (on("act_copy")) actions.add(new Object[]{R.string.copy, (Runnable) () -> imageAction(IMG_COPY)});
-        if (on("act_share")) actions.add(new Object[]{R.string.share, (Runnable) () -> imageAction(IMG_SHARE)});
+        if (Settings.on("act_copy", true)) actions.add(new Object[]{R.string.copy, (Runnable) () -> imageAction(IMG_COPY)});
+        if (Settings.on("act_share", true)) actions.add(new Object[]{R.string.share, (Runnable) () -> imageAction(IMG_SHARE)});
         actions.add(new Object[]{R.string.save, (Runnable) () -> imageAction(IMG_SAVE)});
-        if (on("act_search")) actions.add(new Object[]{R.string.search, (Runnable) () -> imageAction(IMG_SEARCH)});
+        if (Settings.on("act_search", true)) actions.add(new Object[]{R.string.search, (Runnable) () -> imageAction(IMG_SEARCH)});
         showToolbar(region, actions);
     }
 
     @Override
     public void onCodeSelected(String value, RectF bounds) {
-        syncSettings(mCtx);
         mSelection = null;
         mRegion = null;
         mCode = value;
         java.util.List<Object[]> actions = new java.util.ArrayList<>();
         Intent open = codeIntent(value);
         if (open != null) actions.add(new Object[]{R.string.open, (Runnable) () -> startAndExit(open)});
-        if (on("act_copy")) actions.add(new Object[]{R.string.copy, (Runnable) () -> copyText(value)});
-        if (on("act_share")) actions.add(new Object[]{R.string.share, (Runnable) () -> shareText(value)});
+        if (Settings.on("act_copy", true)) actions.add(new Object[]{R.string.copy, (Runnable) () -> copyText(value)});
+        if (Settings.on("act_share", true)) actions.add(new Object[]{R.string.share, (Runnable) () -> shareText(value)});
         if (actions.isEmpty()) return;
         showToolbar(bounds, actions);
     }
@@ -490,44 +491,6 @@ final class SelectSession implements SelectOverlayView.Listener {
         return i.resolveActivity(mCtx.getPackageManager()) != null ? i : null;
     }
 
-    // ---- Settings (from the module app, via its provider) ---------------------------------
-
-    private static volatile Bundle sSettings;
-
-    /** Whether a setting is on; everything defaults to on until the app says otherwise. */
-    static boolean on(String key) {
-        Bundle b = sSettings;
-        return b == null || b.getBoolean(key, true);
-    }
-
-    /** Reads the app's settings now (main thread, quick IPC); keeps the last ones on failure. */
-    static void syncSettings(Context ctx) {
-        try {
-            Bundle b = ctx.getApplicationContext().getContentResolver()
-                    .call(SettingsProvider.URI, SettingsProvider.METHOD_SETTINGS, null, null);
-            if (b != null) sSettings = b;
-        } catch (Throwable t) {
-            Hook.log("settings: " + t);
-        }
-    }
-
-    private static volatile long sSettingsAt;
-
-    /** Re-reads the app's settings, at most every couple of seconds. */
-    static void refreshSettings(Context ctx) {
-        long now = android.os.SystemClock.uptimeMillis();
-        if (now - sSettingsAt < 2000) return;
-        sSettingsAt = now;
-        Context app = ctx.getApplicationContext();
-        new Thread(() -> {
-            try {
-                Bundle b = app.getContentResolver().call(
-                        SettingsProvider.URI, SettingsProvider.METHOD_SETTINGS, null, null);
-                if (b != null) sSettings = b;
-            } catch (Throwable ignored) { }
-        }, TAG + "-settings").start();
-    }
-
     /** Opens another app for an action, then leaves Select (and recents goes with it). */
     private void startAndExit(Intent intent) {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -613,6 +576,10 @@ final class SelectSession implements SelectOverlayView.Listener {
         if (mOverlay != null) {
             ViewParent p = mOverlay.getParent();
             if (p instanceof ViewGroup) ((ViewGroup) p).removeView(mOverlay);
+        }
+        if (mModal) {
+            BottomBar bar = BottomBar.get();
+            if (bar != null) bar.showClose(false);  // The buttons come back.
         }
         if (exitModal && mModal) exitModal();
     }
